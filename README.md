@@ -10,7 +10,7 @@ Use your Android phone as a Windows microphone over **Bluetooth or Wi-Fi**. The 
 
 ## 下载与使用
 
-从 [最新正式 Release](https://github.com/FrancisRi/LinkMic/releases/latest) 下载 Windows **0.3.6** 和 Android **0.2.4**。Android APK 继续使用原开发签名，可覆盖安装之前同签名版本。[版本记录](CHANGELOG.md)。
+从 [最新正式 Release](https://github.com/FrancisRi/LinkMic/releases/latest) 下载 Windows **0.3.7** 和 Android **0.2.5**。Android APK 继续使用原开发签名，可覆盖安装之前同签名版本。[版本记录](CHANGELOG.md)。
 
 1. Windows：完整解压 ZIP，运行 `LinkMic.exe`，保留同目录的文件和子文件夹。
 2. Android：安装 APK，允许麦克风及所用连接方式的权限；从旧版升级请覆盖安装以保留配对。

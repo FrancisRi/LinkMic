@@ -7,6 +7,7 @@ import java.util.UUID;
 
 public final class Wire {
     public static final int RATE=48000, SAMPLES=960, PORT=42791;
+    private static final int HEADER_SIZE=32, ADPCM_HEADER_SIZE=4, PAYLOAD_SIZE=ADPCM_HEADER_SIZE+SAMPLES/2;
     public static final int SESSION_READY=1, SESSION_DISCONNECT=2;
     public static final UUID SERVICE=UUID.fromString("e7509170-7e2e-4820-b9c6-d21d21e1e531");
     private static final int[] INDEX={-1,-1,-1,-1,2,4,6,8};
@@ -15,10 +16,13 @@ public final class Wire {
     static void sendControl(OutputStream output,int control)throws IOException{output.write(control);output.flush();}
     public static byte[] encode(short[] pcm, int sequence, long micros, long session) {
         if(pcm.length!=SAMPLES) throw new IllegalArgumentException("Frame size");
-        byte[] payload=new byte[4+SAMPLES/2];
+        byte[] packet=new byte[HEADER_SIZE+PAYLOAD_SIZE];
+        ByteBuffer writer=ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN);
+        writer.put((byte)'L').put((byte)'M').put((byte)'I').put((byte)'C').put((byte)1).put((byte)1).putShort((short)SAMPLES);
+        writer.putInt(sequence).putLong(micros).putInt(RATE).putInt(PAYLOAD_SIZE).putInt((int)session);
         int predictor=pcm[0], index=0, delta=Math.abs(pcm[1]-predictor);
         while(index<88 && STEP[index]<delta) index++;
-        ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).putShort(pcm[0]).put((byte)index).put((byte)0);
+        writer.putShort(pcm[0]).put((byte)index).put((byte)0);
         for(int i=1;i<SAMPLES;i++) {
             int step=STEP[index], difference=pcm[i]-predictor, code=difference<0?8:0, magnitude=Math.abs(difference);
             if(magnitude>=step){code|=4; magnitude-=step;}
@@ -27,12 +31,9 @@ public final class Wire {
             int amount=(step>>3)+((code&4)!=0?step:0)+((code&2)!=0?step>>1:0)+((code&1)!=0?step>>2:0);
             predictor=Math.max(-32768,Math.min(32767,predictor+((code&8)!=0?-amount:amount)));
             index=Math.max(0,Math.min(88,index+INDEX[code&7]));
-            payload[4+(i-1)/2]|=(byte)(code<<(((i-1)%2)*4));
+            packet[HEADER_SIZE+ADPCM_HEADER_SIZE+(i-1)/2]|=(byte)(code<<(((i-1)%2)*4));
         }
-        ByteBuffer packet=ByteBuffer.allocate(32+payload.length).order(ByteOrder.LITTLE_ENDIAN);
-        packet.put(new byte[]{'L','M','I','C'}).put((byte)1).put((byte)1).putShort((short)SAMPLES);
-        packet.putInt(sequence).putLong(micros).putInt(RATE).putInt(payload.length).putInt((int)session).put(payload);
-        return packet.array();
+        return packet;
     }
     public static String readLine(InputStream input) throws IOException {
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();

@@ -31,11 +31,11 @@ if(Test-Path -LiteralPath $vendorZip){
         [IO.Compression.ZipFileExtensions]::ExtractToFile($notice,"$cable\VB-CABLE-original-readme.txt",$true)
     }finally{$archive.Dispose()}
 }
-$zip=Join-Path $artifacts 'LinkMic-Windows-0.3.6-win-x64.zip'
+$zip=Join-Path $artifacts 'LinkMic-Windows-0.3.7-win-x64.zip'
 $files=@(Get-ChildItem -LiteralPath $windows | Select-Object -ExpandProperty FullName)
 Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
 $checksumFiles=@($zip)
-$apk=Join-Path $artifacts 'LinkMic-Android-0.2.4-debug.apk'
+$apk=Join-Path $artifacts 'LinkMic-Android-0.2.5-debug.apk'
 if(Test-Path -LiteralPath $apk){$checksumFiles+=$apk}
 $lines=foreach($path in $checksumFiles){
     $hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()

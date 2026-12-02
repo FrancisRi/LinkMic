@@ -20,10 +20,11 @@ internal static class DisconnectCheck
         {
             // Use the actual WinUI buttons and async handlers, actual Receiver and
             // loopback sockets; replace only the hardware audio sink.
-            foreach (string stage in new[] { "waiting", "pairing", "playing", "playing-cable", "peer-close", "phone-stop", "desktop-stop", "unexpected-close", "truncated-frame", "window-close" }.Concat(Enumerable.Repeat("window-close", 9)))
+            foreach (string stage in new[] { "waiting", "pairing", "retry-after-pairing-eof", "retry-after-pairing-timeout", "playing", "playing-cable", "peer-close", "phone-stop", "desktop-stop", "unexpected-close", "truncated-frame", "window-close" }.Concat(Enumerable.Repeat("window-close", 9)))
             {
                 var sink = new CountingOutput();
                 var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var retrying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var window = new MainWindow(() =>
                 {
                     var receiver = new Receiver(selected =>
@@ -32,7 +33,11 @@ internal static class DisconnectCheck
                             throw new Exception("VB-CABLE selection was not passed to the playback output factory.");
                         return sink;
                     }, IPAddress.Loopback);
-                    receiver.Status += status => { if (status.StartsWith("等待")) listening.TrySetResult(); };
+                    receiver.Status += status =>
+                    {
+                        if (status.StartsWith("等待")) listening.TrySetResult();
+                        if (status.Contains("等待重新连接")) retrying.TrySetResult();
+                    };
                     return receiver;
                 });
                 window.Activate();
@@ -47,6 +52,15 @@ internal static class DisconnectCheck
                 }
                 NativeWindowCheck.Invoke(window.FindControl<Button>("StartButton"));
                 await listening.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                if (stage is "retry-after-pairing-eof" or "retry-after-pairing-timeout")
+                {
+                    using var abandoned = new TcpClient();
+                    await abandoned.ConnectAsync(IPAddress.Loopback, AudioProtocol.Port);
+                    if (stage == "retry-after-pairing-eof") abandoned.Client.Shutdown(SocketShutdown.Send);
+                    Task first = await Task.WhenAny(retrying.Task, window.SessionCompletion).WaitAsync(TimeSpan.FromSeconds(12));
+                    if (first != retrying.Task || !window.SessionActive)
+                        throw new Exception($"The listener stopped during {stage}.");
+                }
                 using var client = new TcpClient();
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 NetworkStream? peer = null;
@@ -86,7 +100,7 @@ internal static class DisconnectCheck
                 }
                 Task completed = window.SessionCompletion;
                 Task? closed = null;
-                if (stage is "peer-close" or "unexpected-close") client.Dispose();
+                if (stage is "peer-close" or "unexpected-close" or "retry-after-pairing-eof" or "retry-after-pairing-timeout") client.Dispose();
                 else if (stage == "phone-stop") await peer!.WriteAsync(new[] { (byte)SessionControl.Disconnect }, timeout.Token);
                 else if (stage == "truncated-frame")
                 {
@@ -111,7 +125,7 @@ internal static class DisconnectCheck
                 catch (Exception) when (completed.IsCompleted) { /* The UI handler owns the expected cancellation/network exception. */ }
                 if (closed is not null) await closed.WaitAsync(TimeSpan.FromSeconds(5));
                 string finalStatus = status.Text;
-                if ((stage is "peer-close" or "phone-stop" or "desktop-stop") && finalStatus != "已断开连接。")
+                if ((stage is "peer-close" or "phone-stop" or "desktop-stop" or "retry-after-pairing-eof" or "retry-after-pairing-timeout") && finalStatus != "已断开连接。")
                     throw new Exception("Graceful close was shown as: " + finalStatus);
                 if ((stage is "unexpected-close" or "truncated-frame") && !finalStatus.StartsWith("连接结束："))
                     throw new Exception("An unexpected connection loss was shown as: " + finalStatus);

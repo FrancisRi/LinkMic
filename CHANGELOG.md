@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.7 — 2026-12-02
+
+Windows **0.3.7**, Android **0.2.5**.
+
+- Windows keeps listening after a phone disconnects or times out during Wi-Fi pairing. The local IPv4 list refreshes when switching to Wi-Fi or starting reception.
+- Android reports a failed pairing reset and lets you retry. Audio capture reuses its sample buffer and encodes directly into the packet.
+- Windows logs playout buffer drops, underruns, and output drops at the end of a session.
+- Release verification requires a SHA-256 checksum for both the Windows ZIP and Android APK.
+
 ## v0.3.6 — 2026-11-26
 
 Windows **0.3.6**, Android **0.2.4**.

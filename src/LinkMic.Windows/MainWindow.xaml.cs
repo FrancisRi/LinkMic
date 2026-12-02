@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using LinkMic.Core;
@@ -31,7 +32,6 @@ public partial class MainWindow : Window
         PairCode.Text = Pairing.NewCode();
         RefreshPairingState();
         RefreshOutputDevices();
-        LocalAddresses.Text = string.Join(" / ", Dns.GetHostAddresses(Dns.GetHostName()).Where(ip => ip.AddressFamily == AddressFamily.InterNetwork));
         Gain.ValueChanged += (_, _) => { if (receiver is not null) receiver.Gain = Gain.Value; };
         Muted.Checked += (_, _) => { if (receiver is not null) receiver.Muted = true; };
         Muted.Unchecked += (_, _) => { if (receiver is not null) receiver.Muted = false; };
@@ -160,7 +160,35 @@ public partial class MainWindow : Window
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
         catch (Exception error) { Diagnostics.Write("driver-folder", error); SetStatus("无法打开驱动文件夹：" + error.Message); }
     }
-    private void ModeChanged(object sender, RoutedEventArgs e) { if (WifiPanel is null) return; WifiPanel.Visibility = WifiMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed; BluetoothPanel.Visibility = WifiMode.IsChecked == true ? Visibility.Collapsed : Visibility.Visible; }
+    private void ModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (WifiPanel is null) return;
+        bool wifi = WifiMode.IsChecked == true;
+        WifiPanel.Visibility = wifi ? Visibility.Visible : Visibility.Collapsed;
+        BluetoothPanel.Visibility = wifi ? Visibility.Collapsed : Visibility.Visible;
+        if (wifi) RefreshLocalAddresses();
+    }
+
+    private void RefreshLocalAddresses()
+    {
+        try
+        {
+            var addresses = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up)
+                .SelectMany(adapter => adapter.GetIPProperties().UnicastAddresses)
+                .Select(entry => entry.Address)
+                .Where(address => address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address))
+                .Distinct().ToArray();
+            LocalAddresses.Text = addresses.Length == 0
+                ? "未找到局域网 IPv4 地址，请检查网络连接。"
+                : string.Join(" / ", addresses.Select(address => address.ToString()));
+        }
+        catch (NetworkInformationException error)
+        {
+            LocalAddresses.Text = "无法读取局域网地址，请检查网络连接。";
+            Diagnostics.Write("wifi-address-refresh", error);
+        }
+    }
     private void RegenerateCode(object sender, RoutedEventArgs e) { if (receiver is null) PairCode.Text = Pairing.NewCode(); }
     private async void RefreshBluetooth(object sender, RoutedEventArgs e)
     {
@@ -182,6 +210,7 @@ public partial class MainWindow : Window
         if (Outputs.SelectedItem is not OutputDevice output) { SetStatus("请选择音频输出设备。"); return; }
         bool wifi = WifiMode.IsChecked == true;
         if (!wifi && BluetoothAddress.Text.Replace(":", "").Replace("-", "").Length != 12) { SetStatus("请先选择已配对手机或填写蓝牙地址。"); return; }
+        if (wifi) RefreshLocalAddresses();
         var current = receiverFactory(); receiver = current; receiver.Gain = Gain.Value; receiver.Muted = Muted.IsChecked == true;
         receiver.NoiseReductionEnabled = NoiseReduction.IsEnabled && NoiseReduction.IsChecked == true;
         receiver.AudioProcessingError += message => DispatcherQueue.TryEnqueue(() =>

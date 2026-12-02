@@ -120,7 +120,20 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void resetPairing(AlertDialog dialog){
         dialog.setCancelable(false);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
-        storage.execute(()->{trust.forgetAll();main.post(()->{if(isDestroyed())return;knownComputers=0;forcePairing=true;code.setText("");MicService.status=UiStatus.message(R.string.forgotten);dialog.dismiss();loadTrustCount();renderState();});});
+        storage.execute(()->{
+            try{
+                trust.forgetAll();
+                main.post(()->{
+                    if(isDestroyed())return;
+                    knownComputers=0;forcePairing=true;code.setText("");MicService.status=UiStatus.message(R.string.forgotten);
+                    dialog.dismiss();loadTrustCount();renderState();
+                });
+            }catch(IOException error){main.post(()->{
+                if(isDestroyed())return;
+                dialog.setCancelable(true);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                toast(getString(R.string.error_trust_save));
+            });}
+        });
     }
     private void begin(){
         if(MicService.active||managingDevices)return;

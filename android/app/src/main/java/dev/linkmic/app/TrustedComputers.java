@@ -85,10 +85,13 @@ public final class TrustedComputers implements DevicePairing.Trust {
             if(changed)records.save(state);return computers.length();
         }catch(JSONException error){throw new AppError(AppError.Code.TRUST_SAVE_FAILED,error);}
     }}
-    public void forgetAll(){synchronized(LOCK){
+    public void forgetAll()throws IOException{synchronized(LOCK){
         if(!records.exists())return;
         try{JSONObject state=load();state.put("computers",new JSONObject());records.save(state);}
-        catch(IOException|JSONException error){records.delete();}
+        catch(IOException|JSONException error){
+            records.delete();
+            if(records.exists())throw new AppError(AppError.Code.TRUST_SAVE_FAILED,error);
+        }
     }}
     private static final class EncryptedFile implements Records {
         private static final String ALIAS="LinkMicPairing-v1";

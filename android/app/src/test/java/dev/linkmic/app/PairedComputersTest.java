@@ -26,12 +26,12 @@ public class PairedComputersTest {
     private static final String PHONE="00000000000000000000000000000001",A="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",B="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",C="cccccccccccccccccccccccccccccccc";
     private static byte[] token(int value){byte[] bytes=new byte[32];Arrays.fill(bytes,(byte)value);return bytes;}
     private static final class MemoryRecords implements TrustedComputers.Records {
-        String data;boolean fail,deleted;int writes;
+        String data;boolean fail,failDelete,deleted;int writes;
         MemoryRecords()throws Exception{data=new JSONObject().put("phoneId",PHONE).put("computers",new JSONObject()).toString();}
         public boolean exists(){return data!=null;}
         public JSONObject load()throws IOException{try{return new JSONObject(data);}catch(JSONException error){throw new IOException(error);}}
         public void save(JSONObject state)throws IOException{if(fail)throw new IOException("Synthetic atomic write failure");data=state.toString();writes++;}
-        public void delete(){deleted=true;data=null;}
+        public void delete(){if(!failDelete){deleted=true;data=null;}}
     }
     @Before public void reset(){MicService.active=false;MicService.status=UiStatus.message(R.string.ready);MicService.connectedAtElapsed=MicService.completedDuration=0;}
     @Test public void legacyCredentialsGainNamesOnReconnectWithoutChangingIdentity()throws Exception{
@@ -56,6 +56,19 @@ public class PairedComputersTest {
         String before=disk.data;disk.fail=true;
         try{store.forget(Collections.singleton(A));fail("Write failure ignored");}catch(IOException expected){}
         assertEquals(before,disk.data);assertFalse(disk.deleted);assertEquals(2,store.count());assertArrayEquals(token(1),store.tokenFor(A));assertArrayEquals(token(2),store.tokenFor(B));
+    }
+    @Test public void resetReportsFailureWhenRecordsCannotBeSavedOrDeleted()throws Exception{
+        MemoryRecords disk=new MemoryRecords();
+        TrustedComputers store=new TrustedComputers(disk);
+        store.remember(A,token(1),"台式机");
+        disk.fail=true;
+        disk.failDelete=true;
+        assertThrows(IOException.class,store::forgetAll);
+        assertArrayEquals(token(1),store.tokenFor(A));
+
+        disk.failDelete=false;
+        store.forgetAll();
+        assertFalse(disk.exists());
     }
     @Test public void dialogShowsNamesAndForgetsOnlyCheckedIdentity()throws Exception{
         MemoryRecords disk=new MemoryRecords();TrustedComputers store=new TrustedComputers(disk);store.remember(A,token(1),"工作电脑");store.remember(B,token(2),"工作电脑");

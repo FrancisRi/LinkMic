@@ -4,7 +4,11 @@ using Microsoft.Win32.SafeHandles;
 
 namespace LinkMic.Windows;
 
-public interface IAudioOutput : IDisposable { void Write(byte[] pcm); }
+public interface IAudioOutput : IDisposable
+{
+    long DroppedFrames => 0;
+    void Write(byte[] pcm);
+}
 public sealed record OutputDevice(string Name, int Id, bool Driver = false, bool Cable = false, string? DeviceName = null)
 {
     public string Hint => Cable ? "VB-CABLE：请在会议或录音软件中选择 CABLE Output。"
@@ -19,6 +23,7 @@ public sealed class WaveOutput : IAudioOutput
     [StructLayout(LayoutKind.Sequential)] private struct Header { public IntPtr Data; public uint Length, Recorded; public IntPtr User; public uint Flags, Loops; public IntPtr Next, Reserved; }
     private sealed record Slot(IntPtr Header, IntPtr Data) { public bool Used; }
     private readonly List<Slot> slots = []; private readonly IntPtr device; private int next, disposed;
+    public long DroppedFrames { get; private set; }
     public static List<OutputDevice> Devices()
     {
         var playback = new List<OutputDevice>();
@@ -73,7 +78,11 @@ public sealed class WaveOutput : IAudioOutput
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         if (pcm.Length != 1920) throw new ArgumentException("Expected one 20 ms PCM frame.", nameof(pcm));
         var slot = slots[next]; var header = Marshal.PtrToStructure<Header>(slot.Header);
-        if (slot.Used && (header.Flags & 1) == 0) return; // bounded device queue; never accumulate stale audio
+        if (slot.Used && (header.Flags & 1) == 0)
+        {
+            DroppedFrames++;
+            return;
+        }
         Marshal.Copy(pcm, 0, slot.Data, pcm.Length); Check(waveOutWrite(device, slot.Header, (uint)Marshal.SizeOf<Header>())); slot.Used = true; next = (next + 1) % slots.Count;
     }
     public void Dispose()

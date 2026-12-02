@@ -42,16 +42,35 @@ public sealed class Receiver : IDisposable
             token.ThrowIfCancellationRequested();
             using IAudioOutput sink = outputFactory?.Invoke(output) ?? (output.Driver ? new VirtualMicOutput() : new WaveOutput(output));
             Diagnostics.Write($"session-start transport={(wifi ? "wifi" : "bluetooth")} output={output.Name}");
-            Stream stream;
             if (wifi)
             {
                 listener = new TcpListener(listenAddress, AudioProtocol.Port); listener.Start(2);
                 Status?.Invoke("等待手机连接 · TCP 42791");
                 while (true)
                 {
-                    tcp = await listener.AcceptTcpClientAsync(token); tcp.NoDelay = true;
-                    try { stream = tcp.GetStream(); await ReceiveAsync(stream, code, sink, token); return; }
-                    catch (InvalidDataException error) when (Volatile.Read(ref pairedStream) is null) { Status?.Invoke(error.Message + " 等待重新连接。"); tcp.Dispose(); await Task.Delay(1000, token); }
+                    using (var wifiClient = await listener.AcceptTcpClientAsync(token))
+                    {
+                        tcp = wifiClient;
+                        wifiClient.NoDelay = true;
+                        var stream = wifiClient.GetStream();
+                        var trust = DeviceTrustStore.Open();
+                        (uint Session, string Name)? pairing = null;
+                        try { pairing = await Pairing.AcceptAsync(stream, code, trust, token); }
+                        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                        { Status?.Invoke("配对超时。等待重新连接。"); }
+                        catch (InvalidDataException error) when (!token.IsCancellationRequested)
+                        { Status?.Invoke(error.Message + " 等待重新连接。"); }
+                        catch (IOException error) when (!token.IsCancellationRequested &&
+                            (error is EndOfStreamException || error.InnerException is SocketException))
+                        { Status?.Invoke("手机在配对完成前断开。等待重新连接。"); }
+
+                        if (pairing is { } accepted)
+                        {
+                            await ReceiveAsync(stream, accepted, sink, token);
+                            return;
+                        }
+                    }
+                    await Task.Delay(1000, token);
                 }
             }
             using var ownedBluetooth = new DisposeOnce<BluetoothClient>(new BluetoothClient { Authenticate = true, Encrypt = true });
@@ -63,16 +82,17 @@ public sealed class Receiver : IDisposable
             using var abort = connectTimeout.Token.Register(ownedBluetooth.Dispose);
             await Task.Run(() => client.Connect(BluetoothAddress.Parse(address.Replace(":", "").Replace("-", "")), AudioProtocol.BluetoothService), token).WaitAsync(connectTimeout.Token);
             connectTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
-            stream = client.GetStream(); await ReceiveAsync(stream, code, sink, token);
+            var bluetoothStream = client.GetStream();
+            (uint Session, string Name) bluetoothPairing;
+            try { bluetoothPairing = await Pairing.AcceptAsync(bluetoothStream, code, DeviceTrustStore.Open(), token); }
+            catch (EndOfStreamException) { return; }
+            await ReceiveAsync(bluetoothStream, bluetoothPairing, sink, token);
         }
         finally { Volatile.Write(ref pairedStream, null); CloseTransport(); finished.TrySetResult(); }
     }
 
-    private async Task ReceiveAsync(Stream stream, string code, IAudioOutput sink, CancellationToken token)
+    private async Task ReceiveAsync(Stream stream, (uint Session, string Name) pairing, IAudioOutput sink, CancellationToken token)
     {
-        (uint Session, string Name) pairing;
-        try { pairing = await Pairing.AcceptAsync(stream, code, DeviceTrustStore.Open(), token); }
-        catch (EndOfStreamException) { return; }
         Volatile.Write(ref pairedStream, stream);
         await stream.WriteAsync(new[] { (byte)SessionControl.Ready }, token);
         capabilitySent.TrySetResult();
@@ -127,7 +147,17 @@ public sealed class Receiver : IDisposable
             }
         }
         catch (OperationCanceledException) when (session.IsCancellationRequested && !token.IsCancellationRequested) { }
-        finally { await session.CancelAsync(); stream.Dispose(); try { await read; } catch (OperationCanceledException) { } }
+        finally
+        {
+            await session.CancelAsync();
+            stream.Dispose();
+            try { await read; }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                Diagnostics.Write($"session-audio-summary frames={frames} bufferDropped={buffer.Dropped} bufferUnderruns={buffer.Underruns} outputDropped={sink.DroppedFrames}");
+            }
+        }
     }
     public void RequestStop()
     {

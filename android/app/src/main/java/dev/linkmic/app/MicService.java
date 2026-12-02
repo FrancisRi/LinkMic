@@ -134,8 +134,9 @@ public final class MicService extends Service {
             if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(audio.getAudioSessionId());if(ns!=null)ns.setEnabled(true);}
             if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(audio.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}
             audio.startRecording();int sequence=0;long start=SystemClock.elapsedRealtimeNanos();
+            short[] pcm=new short[Wire.SAMPLES];
             while(running()){
-                short[] pcm=new short[Wire.SAMPLES];int position=0;
+                int position=0;
                 while(position<pcm.length && running()){int count=audio.read(pcm,position,pcm.length-position,AudioRecord.READ_BLOCKING);if(count<=0)throw new AppError(AppError.Code.MIC_READ);position+=count;}
                 if(!running())break;
                 double energy=0;for(short value:pcm)energy+=(double)value*value;level=Math.min(1,Math.sqrt(energy/pcm.length)/12000);
