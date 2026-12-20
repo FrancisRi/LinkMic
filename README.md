@@ -1,6 +1,6 @@
 # LinkMic
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 简体中文 | [English](README.en.md)
 
@@ -69,6 +69,6 @@ See the [protocol](docs/PROTOCOL.md), [RNNoise](docs/RNNOISE.md), [remembered co
 
 ## License
 
-LinkMic's original application code and documentation use the **[MIT License](LICENSE)**, copyright © 2026 FrancisRi.
+LinkMic's original application code and documentation use the **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)**, copyright © 2026 FrancisRi.
 
-Third-party components retain their licenses: RNNoise uses its upstream BSD-style license; Android dependencies use Apache-2.0; the experimental Microsoft-sample-based driver uses [MS-PL](drivers/LICENSE). VB-CABLE is proprietary donationware and is not covered by MIT. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Third-party components retain their licenses: RNNoise uses its upstream BSD-style license; Android dependencies use Apache-2.0; the experimental Microsoft-sample-based driver uses [MS-PL](drivers/LICENSE). VB-CABLE is proprietary donationware and is licensed separately. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

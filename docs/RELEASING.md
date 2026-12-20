@@ -1,6 +1,6 @@
 # Build and publish
 
-Build with `scripts/build.ps1` and run the relevant checks in the README. Keep the root MIT license, third-party notices and RNNoise license/provenance in the Windows ZIP. Android embeds LinkMic's MIT license and Apache dependency notices in its assets.
+Build with `scripts/build.ps1` and run the relevant checks in the README. Keep the root MITNC-1.0 license, third-party notices and RNNoise license/provenance in the Windows ZIP. Android embeds LinkMic's MITNC-1.0 license and Apache dependency notices in its assets.
 
 `scripts/package.ps1` puts the full self-contained WinUI 3 publish output from `artifacts/windows-winui/` into the Windows ZIP and includes the Android APK in the checksum list when available. The Windows App SDK runtime files and notices must remain alongside the app. The script can optionally include the vendor's original, unmodified VB-CABLE ZIP at `third-party/vb-cable/VBCABLE_Driver_Pack45.zip`, together with its original license and origin/donationware notice. Users install VB-CABLE separately. The experimental MS-PL driver is optional.
 

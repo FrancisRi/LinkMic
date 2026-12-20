@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- LinkMic's original application code and documentation now use the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Earlier releases, third-party components and the experimental driver retain their existing licenses.
+
 ## v0.3.7 — 2026-12-02
 
 Windows **0.3.7**, Android **0.2.5**.

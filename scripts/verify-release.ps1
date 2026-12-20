@@ -21,7 +21,7 @@ try{
     $provenance=Get-Content "$ProjectRoot\third-party\rnnoise\provenance.json" -Raw | ConvertFrom-Json
     if((Get-EntryHash $bundle.GetEntry('rnnoise.dll')) -ne $provenance.dllSha256){throw 'RNNoise provenance mismatch'}
     foreach($name in @('THIRD-PARTY-NOTICES.md','licenses/WindowsAppSDK-LICENSE.txt','licenses/WindowsAppSDK-NOTICE.txt','licenses/RNNoise-LICENSE.txt','licenses/RNNoise-provenance.json','licenses/Apache-2.0.txt')){if(!$bundle.GetEntry($name)){throw "Missing notice: $name"}}
-    if((Get-EntryHash $apk.GetEntry('assets/LinkMic-LICENSE.txt')) -ne (Get-FileHash -LiteralPath "$ProjectRoot\LICENSE").Hash.ToLowerInvariant()){throw 'Android MIT notice differs'}
+    if((Get-EntryHash $apk.GetEntry('assets/LinkMic-LICENSE.txt')) -ne (Get-FileHash -LiteralPath "$ProjectRoot\LICENSE").Hash.ToLowerInvariant()){throw 'Android license differs from the root LICENSE'}
     foreach($name in @('assets/THIRD-PARTY-NOTICES.txt','assets/Apache-2.0.txt')){if(!$apk.GetEntry($name)){throw "Missing Android notice: $name"}}
     $signer="$env:ANDROID_HOME\build-tools\35.0.0\apksigner.bat"
     $new=@(& $signer verify --print-certs (Join-Path $artifacts $androidName))
