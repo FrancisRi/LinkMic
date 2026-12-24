@@ -22,6 +22,9 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class MainActivity extends AppCompatActivity {
+    private static final int CONNECTION_PERMISSIONS = 7;
+    private static final int NOTIFICATION_PERMISSION = 8;
+    private static final String NOTIFICATION_PROMPT_SEEN = "notification_prompt_seen";
     private TextView status,duration,trustedState,help;
     private TextInputEditText host,code;private TextInputLayout hostLayout,codeLayout;
     private MaterialButton start,stop,bluetooth,wifi,pairNew;
@@ -31,8 +34,21 @@ public final class MainActivity extends AppCompatActivity {
     private final ExecutorService storage=Executors.newSingleThreadExecutor();
     private int knownComputers;private boolean forcePairing,lastActive,managingDevices;
     private UiStatus previousStatus;
-    private final Runnable refresh=new Runnable(){@Override public void run(){renderState();long delay=MicService.connectedAtElapsed==0?1000:1000-MicService.connectionDuration()%1000;main.postDelayed(this,Math.max(1,delay));}};
-    private final Runnable refreshMeter=new Runnable(){@Override public void run(){int value=(int)(MicService.level*100);if(meter.getProgress()!=value)meter.setProgressCompat(value,false);main.postDelayed(this,200);}};
+    private boolean visible, refreshingAudio;
+    private final Runnable statusChanged = this::renderState;
+    private final Runnable refreshDuration = new Runnable() {
+        @Override public void run() {
+            long elapsed = MicService.connectionDuration();
+            textIfChanged(duration, ConnectionTime.format(elapsed));
+            main.postDelayed(this, 1000 - elapsed % 1000);
+        }
+    };
+    private final Runnable refreshMeter = new Runnable() {
+        @Override public void run() {
+            setMeterLevel((int) (MicService.level * 100));
+            main.postDelayed(this, 200);
+        }
+    };
 
     @Override protected void attachBaseContext(Context base){super.attachBaseContext(AppLanguage.wrap(base));}
     @Override public void onCreate(Bundle state){
@@ -73,6 +89,24 @@ public final class MainActivity extends AppCompatActivity {
         }
         boolean canStart=!active&&!managingDevices;
         if(active!=lastActive || start.isEnabled()!=canStart){lastActive=active;start.setEnabled(canStart);stop.setEnabled(active);bluetooth.setEnabled(!active);wifi.setEnabled(!active);host.setEnabled(!active);code.setEnabled(!active);pairNew.setEnabled(!active);updatePairingCard();}
+        updateAudioRefresh(visible && active && current.connected() && MicService.connectedAtElapsed != 0);
+    }
+
+    private void setMeterLevel(int value) {
+        if (meter.getProgress() != value) meter.setProgressCompat(value, false);
+    }
+
+    private void updateAudioRefresh(boolean enabled) {
+        if (refreshingAudio == enabled) return;
+        refreshingAudio = enabled;
+        if (enabled) {
+            refreshDuration.run();
+            refreshMeter.run();
+        } else {
+            main.removeCallbacks(refreshDuration);
+            main.removeCallbacks(refreshMeter);
+            setMeterLevel(0);
+        }
     }
     private void loadTrustCount(){
         if(storage.isShutdown())return;
@@ -136,15 +170,35 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
     private void begin(){
-        if(MicService.active||managingDevices)return;
+        if(MicService.active || managingDevices || !start.isEnabled()) return;
         String pin=value(code);codeLayout.setError(null);hostLayout.setError(null);
         if(!pin.isEmpty()&&!pin.matches("[0-9]{6}")){codeLayout.setError(getString(R.string.invalid_code));return;}
         if(wifi.isChecked()&&value(host).isEmpty()){hostLayout.setError(getString(R.string.missing_address));return;}
         List<String> required=new ArrayList<>();required.add(Manifest.permission.RECORD_AUDIO);
         if(Build.VERSION.SDK_INT>=31&&bluetooth.isChecked())required.add(Manifest.permission.BLUETOOTH_CONNECT);
-        if(Build.VERSION.SDK_INT>=33)required.add(Manifest.permission.POST_NOTIFICATIONS);
         List<String> missing=new ArrayList<>();for(String permission:required)if(checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED)missing.add(permission);
-        if(!missing.isEmpty()){requestPermissions(missing.toArray(new String[0]),7);return;}startServiceNow();
+        if(!missing.isEmpty()){requestPermissions(missing.toArray(new String[0]), CONNECTION_PERMISSIONS);return;}
+        offerNotificationPermission();
+    }
+
+    private void offerNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                || getPreferences(0).getBoolean(NOTIFICATION_PROMPT_SEEN, false)) {
+            startServiceNow();
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.notification_permission_title)
+                .setMessage(R.string.notification_permission_message)
+                .setPositiveButton(R.string.notification_permission_continue, (dialog, which) -> {
+                    getPreferences(0).edit().putBoolean(NOTIFICATION_PROMPT_SEEN, true).apply();
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
+                })
+                .setNegativeButton(R.string.notification_permission_skip, (dialog, which) -> {
+                    getPreferences(0).edit().putBoolean(NOTIFICATION_PROMPT_SEEN, true).apply();
+                    startServiceNow();
+                })
+                .show();
     }
     private void startServiceNow(){
         if(MicService.active||managingDevices)return;
@@ -153,10 +207,32 @@ public final class MainActivity extends AppCompatActivity {
         Intent intent=new Intent(this,MicService.class).putExtra("mode",bluetooth.isChecked()?"bluetooth":"wifi").putExtra("host",value(host)).putExtra("code",value(code));
         try{startForegroundService(intent);start.setEnabled(false);status.setText(R.string.preparing);}catch(RuntimeException error){toast(getString(R.string.error_start));}
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){super.onRequestPermissionsResult(request,permissions,grants);if(request==7)startServiceNow();}
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        if (request == NOTIFICATION_PERMISSION) startServiceNow();
+        if (request == CONNECTION_PERMISSIONS) {
+            if (grants.length == permissions.length && grants.length > 0
+                    && Arrays.stream(grants).allMatch(grant -> grant == PackageManager.PERMISSION_GRANTED)) {
+                offerNotificationPermission();
+            } else {
+                toast(getString(R.string.permissions_required));
+            }
+        }
+    }
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("host",value(host));state.putString("code",value(code));state.putBoolean("wifi",wifi.isChecked());state.putBoolean("pairing",forcePairing);}
-    @Override protected void onResume(){super.onResume();loadTrustCount();main.removeCallbacks(refresh);main.removeCallbacks(refreshMeter);main.post(refresh);main.post(refreshMeter);}
-    @Override protected void onPause(){main.removeCallbacks(refresh);main.removeCallbacks(refreshMeter);super.onPause();}
+    @Override protected void onResume() {
+        super.onResume();
+        visible = true;
+        MicService.addStateListener(statusChanged);
+        renderState();
+        loadTrustCount();
+    }
+    @Override protected void onPause() {
+        visible = false;
+        MicService.removeStateListener(statusChanged);
+        updateAudioRefresh(false);
+        super.onPause();
+    }
     @Override protected void onDestroy(){main.removeCallbacksAndMessages(null);storage.shutdownNow();super.onDestroy();}
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
 }

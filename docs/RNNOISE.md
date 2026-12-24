@@ -5,7 +5,7 @@
 
 ## 更新
 
-关闭旧客户端，完整解压当前的 `LinkMic-Windows-0.3.7-win-x64.zip` 后运行 `LinkMic.exe`。
+关闭旧客户端，完整解压下载的 Windows ZIP 后运行 `LinkMic.exe`。
 程序旁边的 `rnnoise.dll` 是必要的降噪组件，请保留在同一目录。
 手机当前版本为 Android 0.2.5，已有配对和 VB-CABLE 驱动继续使用，无需重新安装或配对。
 

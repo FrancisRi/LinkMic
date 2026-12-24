@@ -1,8 +1,4 @@
 using System.Text.Json;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace LinkMic.Windows;
 internal static class ThemeCheck
@@ -13,14 +9,14 @@ internal static class ThemeCheck
         foreach (string mode in new[] { "Light", "Dark", "Light" })
         {
             window.SetAppearance(mode, persist: false);
-            await App.RenderPreviewAsync(window, Path.Combine(directory, $"winui3-{mode.ToLowerInvariant()}.png"));
+            await App.RenderPreviewAsync(window, Path.Combine(directory, $"winforms-{mode.ToLowerInvariant()}.png"));
             var code = window.FindControl<TextBox>("PairCode");
-            double contrast = Contrast(((SolidColorBrush)code.Foreground).Color, ((SolidColorBrush)code.Background).Color);
-            if (contrast < 4.5 || !window.Theme.HighContrast && window.Theme.EffectiveMode != mode)
+            double contrast = Contrast(code.ForeColor, code.BackColor);
+            if (contrast < 4.5 || !window.Appearance.HighContrast && window.Appearance.EffectiveMode != mode)
                 throw new Exception($"Theme {mode} not applied, or unreadable pairing field: contrast {contrast:F2}");
-            results.Add(new { requestedMode = mode, effectiveMode = window.Theme.EffectiveMode, pairingCodeContrast = contrast });
+            results.Add(new { requestedMode = mode, effectiveMode = window.Appearance.EffectiveMode, pairingCodeContrast = contrast });
         }
-        await App.RenderPreviewAsync(window, Path.Combine(directory, "winui3-compact.png"), 950, 700);
+        await App.RenderPreviewAsync(window, Path.Combine(directory, "winforms-compact.png"), 950, 700);
         await NativeWindowCheck.RunAsync(window, directory);
         await IntegrationCheck.RunAsync(directory, frame =>
         {
@@ -30,9 +26,9 @@ internal static class ThemeCheck
         });
         await File.WriteAllTextAsync(Path.Combine(directory, "theme-results.json"), JsonSerializer.Serialize(new
         {
-            passed = true, runtimeTransitions = results, systemModeResolved = window.Theme.EffectiveMode,
+            passed = true, runtimeTransitions = results, systemModeResolved = window.Appearance.EffectiveMode,
             audioSessionSurvivedThemeChanges = true, compactLayoutRendered = true,
-            physicalDpiSwitchTested = false, windowsSettingsChangeTested = false, highContrastTested = window.Theme.HighContrast
+            physicalDpiSwitchTested = false, windowsSettingsChangeTested = false, highContrastTested = window.Appearance.HighContrast
         }, new JsonSerializerOptions { WriteIndented = true }));
     }
     private static double Contrast(Color a, Color b)

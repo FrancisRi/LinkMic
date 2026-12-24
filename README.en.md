@@ -4,11 +4,11 @@
 
 [简体中文](README.md) | English
 
-Use your Android phone as a Windows microphone over **Bluetooth or Wi-Fi**. The desktop app uses WinUI 3 with the native Windows window frame; the Android app uses Material 3.
+Use your Android phone as a Windows microphone over **Bluetooth or Wi-Fi**. The Windows app uses Windows Forms. The Android app uses Material 3.
 
 ## Download and setup
 
-Download Windows **0.3.7** and Android **0.2.5** from the [latest release](https://github.com/FrancisRi/LinkMic/releases/latest). The Android APK retains the existing development signing certificate and can update an earlier installation signed with the same certificate. See the [changelog](CHANGELOG.md).
+Download Windows **0.3.9** and Android **0.2.5** from the [latest release](https://github.com/FrancisRi/LinkMic/releases/latest). The Android 0.2.5 APK is identical to the one currently attached to v0.3.7, including its development signature and embedded MIT license. If you already have that APK, only the Windows app needs updating. See the [changelog](CHANGELOG.md).
 
 1. **Windows:** Extract the entire ZIP and run `LinkMic.exe`. Keep the extracted files and folders together.
 2. **Android:** Install the APK and grant microphone access and the permissions requested for your connection method. When upgrading, install over the existing app to retain paired computers.
@@ -64,14 +64,14 @@ The first build requires internet access to restore dependencies and download RN
 
 `scripts/env.ps1` respects existing `JAVA_HOME`, `ANDROID_HOME`/`ANDROID_SDK_ROOT`, `DOTNET_ROOT`, and cache settings. Set `LINKMIC_TOOLS_ROOT` to use an optional portable tool directory; installed tools also work. RNNoise downloads are verified against the hashes in `third-party/rnnoise/provenance.json`. Building the normal application does not require the WDK.
 
-The self-contained WinUI 3 build is written to `artifacts/windows-winui/`. Run `LinkMic.exe` from that folder. See the [release instructions](docs/RELEASING.md) for packaging and publishing. Android debug builds use your local development key. If a build is signed with a different key, you must uninstall the existing app before installing it. Never commit signing keys.
+The self-contained Windows build is written to `artifacts/windows-winforms/`. Run `LinkMic.exe` from that folder. See the [release instructions](docs/RELEASING.md) for packaging and publishing. Android debug builds use your local development key. If a build is signed with a different key, you must uninstall the existing app before installing it. Never commit signing keys.
 
 ## Source layout
 
 | Path | Purpose |
 | --- | --- |
 | `src/LinkMic.Core` | Pairing, framing, IMA ADPCM, and playout buffering |
-| `src/LinkMic.Windows` | WinUI 3 receiver, Bluetooth/Wi-Fi, audio output, and optional RNNoise |
+| `src/LinkMic.Windows` | Windows Forms receiver, Bluetooth/Wi-Fi, audio output, and optional RNNoise |
 | `android/app` | Java microphone service, Material 3 UI, and remembered computers |
 | `tests`, `scripts` | Cross-language checks, builds, and verification |
 | `drivers` | Optional experimental WaveRT driver, separately licensed under MS-PL |

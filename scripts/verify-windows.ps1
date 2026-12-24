@@ -4,7 +4,7 @@ $env:LINKMIC_STATE_DIR = Join-Path $ProjectRoot 'artifacts\tests\device-state'
 $tests = Join-Path $ProjectRoot 'artifacts\tests'
 if (!(Test-Path "$tests\android-frames.bin")) { & "$PSScriptRoot\test.ps1" }
 & "$PSScriptRoot\build.ps1" -Target Windows
-$exe = Join-Path $ProjectRoot 'artifacts\windows-winui\LinkMic.exe'
+$exe = Join-Path $ProjectRoot 'artifacts\windows-winforms\LinkMic.exe'
 
 function Invoke-LinkMicCheck([string]$Command, [string]$Report) {
     $started = [DateTime]::UtcNow

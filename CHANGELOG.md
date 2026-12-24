@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.3.9 — 2026-12-24
 
-- LinkMic's original application code and documentation now use the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Earlier releases, third-party components and the experimental driver retain their existing licenses.
+Windows **0.3.9**, Android **0.2.5**.
+
+- Windows now uses Windows Forms. The self-contained x64 ZIP shrank from 97.4 MB to 58.3 MB compared with v0.3.7.
+- To reduce idle memory use, Windows creates the guide, logs and settings pages on first use. Audio meter and timer updates pause when the connection page is hidden or the window is minimized.
+- Bluetooth, Wi-Fi, audio routing, RNNoise, gain, mute, pairing and light, dark and system themes remain available.
+- This release reuses the Android 0.2.5 APK currently attached to v0.3.7. The source now includes its audio capture recovery and notification permission handling changes.
+- LinkMic's original application code and documentation now use the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). The reused APK retains its embedded MIT license. Earlier releases, third-party components and the experimental driver retain their existing licenses.
 
 ## v0.3.7 — 2026-12-02
 

@@ -2,7 +2,7 @@
 
 LinkMic's original application code uses [MITNC-1.0](LICENSE). Third-party components and the experimental driver keep the licenses described below. The Gradle wrapper uses Apache-2.0, copyright the Gradle authors; the complete license is in `docs/licenses/Apache-2.0.txt`, source: https://github.com/gradle/gradle/tree/v8.13.0/gradle/wrapper .
 
-LinkMic's self-contained Windows build includes the .NET 10.0.13 runtime and the Windows App SDK 1.8.260921001 runtime for WinUI 3. Their original license and notice files are in the distribution's `licenses` directory.
+LinkMic's self-contained Windows build includes the .NET 10.0.13 runtime and the Windows Forms components of the .NET Desktop Runtime. Their license and notice files are in the distribution's `licenses` directory.
 
 NuGet dependencies included in the Windows distribution:
 

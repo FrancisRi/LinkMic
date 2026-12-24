@@ -10,9 +10,11 @@ import android.Manifest;
 import android.media.*;
 import android.media.audiofx.*;
 import android.os.*;
+import android.util.Log;
 import java.io.*;
 import java.net.*;
 import java.util.concurrent.*;
+import java.util.function.Supplier;
 
 public final class MicService extends Service {
     public static final String ACTION_STOP="dev.linkmic.app.STOP";
@@ -22,6 +24,11 @@ public final class MicService extends Service {
     public static volatile long sent, dropped;
     public static volatile long connectedAtElapsed, completedDuration;
     public static long connectionDuration(){long started=connectedAtElapsed;return started==0?completedDuration:Math.max(0,SystemClock.elapsedRealtime()-started);}
+    private static final CopyOnWriteArrayList<Runnable> stateListeners = new CopyOnWriteArrayList<>();
+
+    static void addStateListener(Runnable listener) { stateListeners.addIfAbsent(listener); }
+    static void removeStateListener(Runnable listener) { stateListeners.remove(listener); }
+    private static void notifyStateChanged() { stateListeners.forEach(Runnable::run); }
     private volatile boolean stopped;
     private volatile boolean ending, disconnectRequested, peerSupportsDisconnect;
     private static final int DISCONNECT_GRACE_MS=750;
@@ -40,6 +47,7 @@ public final class MicService extends Service {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){status=UiStatus.error(new AppError(AppError.Code.MIC_PERMISSION));stopSelf();return START_NOT_STICKY;}
         active=true; stopped=false; sent=dropped=0;connectedAtElapsed=completedDuration=0;level=0;
         status=UiStatus.message(R.string.preparing);
+        notifyStateChanged();
         Notification notification=buildNotification();
         try {if(Build.VERSION.SDK_INT>=30)startForeground(1,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);else startForeground(1,notification);}
         catch(SecurityException error){status=UiStatus.message(R.string.error_foreground);stopSelf();return START_NOT_STICKY;}
@@ -121,30 +129,83 @@ public final class MicService extends Service {
         }
     }
 
-    private void capture(long session){
-        NoiseSuppressor ns=null; AcousticEchoCanceler aec=null; AudioRecord audio=null;
+    void capture(long session) {
         try {
-            if(!running())return;
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
-            int minimum=AudioRecord.getMinBufferSize(Wire.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
-            if(minimum<0)throw new AppError(AppError.Code.RECORDING_UNSUPPORTED);
-            if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)throw new AppError(AppError.Code.MIC_PERMISSION);
-            audio=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,Wire.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(minimum,Wire.SAMPLES*2*4));recorder=audio;
-            if(audio.getState()!=AudioRecord.STATE_INITIALIZED)throw new AppError(AppError.Code.MIC_INITIALIZATION);
-            if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(audio.getAudioSessionId());if(ns!=null)ns.setEnabled(true);}
-            if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(audio.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}
-            audio.startRecording();int sequence=0;long start=SystemClock.elapsedRealtimeNanos();
-            short[] pcm=new short[Wire.SAMPLES];
-            while(running()){
-                int position=0;
-                while(position<pcm.length && running()){int count=audio.read(pcm,position,pcm.length-position,AudioRecord.READ_BLOCKING);if(count<=0)throw new AppError(AppError.Code.MIC_READ);position+=count;}
-                if(!running())break;
-                double energy=0;for(short value:pcm)energy+=(double)value*value;level=Math.min(1,Math.sqrt(energy/pcm.length)/12000);
-                byte[] packet=Wire.encode(pcm,sequence++,(SystemClock.elapsedRealtimeNanos()-start)/1000,session);
-                if(!queue.offer(packet)){queue.poll();dropped++;queue.offer(packet);}
+            int sequence = 0;
+            long startedAt = SystemClock.elapsedRealtimeNanos();
+            short[] pcm = new short[Wire.SAMPLES];
+            for (int attempt = 0; attempt < 2 && running(); attempt++) {
+                AudioRecord audio = openRecorder();
+                recorder = audio;
+                AudioEffect noiseSuppressor = null;
+                AudioEffect echoCanceler = null;
+                try {
+                    if (audio.getState() != AudioRecord.STATE_INITIALIZED) throw new AppError(AppError.Code.MIC_INITIALIZATION);
+                    int audioSession = audio.getAudioSessionId();
+                    noiseSuppressor = enableEffect("noise suppressor", () -> NoiseSuppressor.isAvailable() ? NoiseSuppressor.create(audioSession) : null);
+                    echoCanceler = enableEffect("echo canceler", () -> AcousticEchoCanceler.isAvailable() ? AcousticEchoCanceler.create(audioSession) : null);
+                    if (!running()) return;
+                    audio.startRecording();
+
+                    recording:
+                    while (running()) {
+                        int position = 0;
+                        while (position < pcm.length && running()) {
+                            int count = audio.read(pcm, position, pcm.length - position, AudioRecord.READ_BLOCKING);
+                            if (count == AudioRecord.ERROR_DEAD_OBJECT && attempt == 0) break recording;
+                            if (count <= 0) throw new AppError(AppError.Code.MIC_READ);
+                            position += count;
+                        }
+                        if (!running()) return;
+                        double energy = 0;
+                        for (short value : pcm) energy += (double) value * value;
+                        level = Math.min(1, Math.sqrt(energy / pcm.length) / 12000);
+                        byte[] packet = Wire.encode(pcm, sequence++, (SystemClock.elapsedRealtimeNanos() - startedAt) / 1000, session);
+                        if (!queue.offer(packet)) { queue.poll(); dropped++; queue.offer(packet); }
+                    }
+                } finally {
+                    recorder = null;
+                    releaseEffect(noiseSuppressor);
+                    releaseEffect(echoCanceler);
+                    try { audio.stop(); } catch (IllegalStateException ignored) { }
+                    audio.release();
+                }
             }
-        }catch(Exception error){if(running())finish(UiStatus.error(error));}
-        finally {recorder=null;if(audio!=null){try{audio.stop();}catch(IllegalStateException ignored){}audio.release();}if(ns!=null)ns.release();if(aec!=null)aec.release();}
+        } catch (Exception error) {
+            if (running()) finish(UiStatus.error(error));
+        }
+    }
+
+    private AudioRecord openRecorder() throws AppError {
+        int minimum = AudioRecord.getMinBufferSize(Wire.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        if (minimum < 0) throw new AppError(AppError.Code.RECORDING_UNSUPPORTED);
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) throw new AppError(AppError.Code.MIC_PERMISSION);
+        return new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, Wire.RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, Math.max(minimum, Wire.SAMPLES * 2 * 4));
+    }
+
+    private static AudioEffect enableEffect(String name, Supplier<AudioEffect> create) {
+        AudioEffect effect = null;
+        try {
+            effect = create.get();
+            if (effect != null && effect.setEnabled(true) != AudioEffect.SUCCESS) {
+                Log.w("LinkMic", "Could not enable " + name);
+                releaseEffect(effect);
+                return null;
+            }
+            return effect;
+        } catch (RuntimeException error) {
+            Log.w("LinkMic", "Could not initialize " + name, error);
+            releaseEffect(effect);
+            return null;
+        }
+    }
+
+    private static void releaseEffect(AudioEffect effect) {
+        if (effect == null) return;
+        try { effect.release(); }
+        catch (RuntimeException error) { Log.w("LinkMic", "Could not release audio effect", error); }
     }
     private synchronized void requestDisconnect(){
         if(!running())return;
@@ -161,7 +222,13 @@ public final class MicService extends Service {
         main.post(this::stopSelf);
     }
     private synchronized void updateStatus(UiStatus next){if(running())publishStatus(next);}
-    private void publishStatus(UiStatus next){status=next;main.post(()->{if(active&&!stopped)getSystemService(NotificationManager.class).notify(1,buildNotification());});}
+    private void publishStatus(UiStatus next) {
+        status = next;
+        main.post(() -> {
+            notifyStateChanged();
+            if (active && !stopped) getSystemService(NotificationManager.class).notify(1, buildNotification());
+        });
+    }
     Notification buildNotification(){
         Context localized=AppLanguage.wrap(this);
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("microphone",localized.getString(R.string.notification_channel),NotificationManager.IMPORTANCE_LOW));
@@ -178,6 +245,7 @@ public final class MicService extends Service {
         AudioRecord audio=recorder;if(audio!=null)try{audio.stop();}catch(IllegalStateException ignored){}
         if(executor!=null)executor.shutdownNow();queue.clear();
         if(wakeLock!=null && wakeLock.isHeld())wakeLock.release();stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();
+        notifyStateChanged();
     }
     @Override public IBinder onBind(Intent intent){return null;}
 }

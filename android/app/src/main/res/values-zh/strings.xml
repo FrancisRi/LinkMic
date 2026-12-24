@@ -54,6 +54,10 @@
   <string name="notification_channel">麦克风连接</string>
   <string name="notification_title">LinkMic 麦克风</string>
   <string name="notification_stop">停止</string>
+  <string name="notification_permission_title">从通知栏停止麦克风</string>
+  <string name="notification_permission_message">允许通知后，可以在通知栏停止麦克风。也可以在 LinkMic 内停止。</string>
+  <string name="notification_permission_continue">继续</string>
+  <string name="notification_permission_skip">暂不</string>
   <string name="error_start">无法启动，请检查权限并在应用可见时重试。</string>
   <string name="error_foreground">无法启动录音：请确认麦克风权限，并在应用可见时开始连接。</string>
   <string name="error_pairing_data">设备验证失败，请检查连接后重试。</string>

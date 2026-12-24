@@ -1,5 +1,7 @@
 package dev.linkmic.app;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.content.res.Configuration;
@@ -7,14 +9,19 @@ import android.os.*;
 import android.text.*;
 import android.view.*;
 import android.widget.TextView;
+import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 import org.junit.*;
 import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.*;
 import org.robolectric.shadows.ShadowSystemClock;
+import org.robolectric.shadows.ShadowActivity;
+import org.robolectric.shadows.ShadowDialog;
 import java.io.*;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -44,6 +51,61 @@ public class MainActivityTest {
             MainActivity activity=controller.get();assertTrue(activity.findViewById(R.id.start_connection) instanceof MaterialButton);
             ((MaterialButton)activity.findViewById(R.id.mode_wifi)).performClick();((TextInputEditText)activity.findViewById(R.id.computer_address)).setText("192.168.1.42");((TextInputEditText)activity.findViewById(R.id.pairing_code)).setText("123456");
             controller.recreate();activity=controller.get();assertEquals(View.VISIBLE,activity.findViewById(R.id.host_layout).getVisibility());assertEquals("192.168.1.42",((TextInputEditText)activity.findViewById(R.id.computer_address)).getText().toString());assertEquals("123456",((TextInputEditText)activity.findViewById(R.id.pairing_code)).getText().toString());
+        }
+    }
+    @Test @Config(sdk = 35) public void denyingNotificationsOnlyPromptsOnceAndKeepsConnectionAvailable() {
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            ShadowActivity shadow = shadowOf(activity);
+            shadow.grantPermissions(Manifest.permission.RECORD_AUDIO);
+            shadow.denyPermissions(Manifest.permission.POST_NOTIFICATIONS);
+            activity.findViewById(R.id.mode_wifi).performClick();
+            ((TextInputEditText) activity.findViewById(R.id.computer_address)).setText("192.168.1.42");
+            activity.findViewById(R.id.start_connection).performClick();
+            assertNull(shadow.peekNextStartedService());
+
+            AlertDialog prompt = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertTrue(prompt.isShowing());
+            prompt.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            ShadowActivity.PermissionsRequest request = shadow.getLastRequestedPermission();
+            assertNotNull(request);
+            assertArrayEquals(new String[]{Manifest.permission.POST_NOTIFICATIONS}, request.requestedPermissions);
+            activity.onRequestPermissionsResult(request.requestCode, request.requestedPermissions,
+                    new int[]{PackageManager.PERMISSION_DENIED});
+            assertEquals("wifi", shadow.getNextStartedService().getStringExtra("mode"));
+
+            controller.recreate();
+            activity = controller.get();
+            shadow = shadowOf(activity);
+            activity.findViewById(R.id.start_connection).performClick();
+            assertEquals("wifi", shadow.getNextStartedService().getStringExtra("mode"));
+            assertNull(shadow.getLastRequestedPermission());
+        }
+    }
+
+    @Test public void disconnectUpdatesVisiblePageImmediatelyAndStopsRefreshingMeter() {
+        MicService.active = true;
+        MicService.status = UiStatus.message(R.string.connected_wifi);
+        MicService.connectedAtElapsed = Math.max(1, SystemClock.elapsedRealtime());
+        MicService.level = 0.5;
+        ServiceController<MicService> service = Robolectric.buildService(MicService.class).create();
+        try (ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup()) {
+            MainActivity activity = controller.get();
+            TextView status = activity.findViewById(R.id.connection_status);
+            LinearProgressIndicator meter = activity.findViewById(R.id.audio_meter);
+            assertEquals(50, meter.getProgress());
+
+            service.get().watchPeer(new ByteArrayInputStream(new byte[]{Wire.SESSION_DISCONNECT}));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(activity.getString(R.string.connection_disconnected), status.getText().toString());
+            assertEquals(0, meter.getProgress());
+
+            MicService.level = 0.9;
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500));
+            assertEquals(0, meter.getProgress());
+        } finally {
+            service.destroy();
         }
     }
     @Test public void switchingBackToBluetoothHidesWifiAddressAfterRecreation(){

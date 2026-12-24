@@ -2,8 +2,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using LinkMic.Core;
 
 namespace LinkMic.Windows;
@@ -13,12 +11,11 @@ internal static class DisconnectCheck
     {
         var results = new List<object>();
         var unhandled = new List<Exception>();
-        var app = Application.Current;
-        void CaptureError(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e) { unhandled.Add(e.Exception); e.Handled = true; }
-        app.UnhandledException += CaptureError;
+        void CaptureError(object? sender, ThreadExceptionEventArgs e) => unhandled.Add(e.Exception);
+        Application.ThreadException += CaptureError;
         try
         {
-            // Use the actual WinUI buttons and async handlers, actual Receiver and
+            // Use the actual Windows Forms buttons and async handlers, actual Receiver and
             // loopback sockets; replace only the hardware audio sink.
             foreach (string stage in new[] { "waiting", "pairing", "retry-after-pairing-eof", "retry-after-pairing-timeout", "playing", "playing-cable", "peer-close", "phone-stop", "desktop-stop", "unexpected-close", "truncated-frame", "window-close" }.Concat(Enumerable.Repeat("window-close", 9)))
             {
@@ -40,14 +37,14 @@ internal static class DisconnectCheck
                     };
                     return receiver;
                 });
-                window.Activate();
+                window.Show();
                 await App.WaitForLayoutAsync(window);
-                var status = window.FindControl<TextBlock>("StatusText");
-                window.FindControl<RadioButton>("WifiMode").IsChecked = true;
+                var status = window.FindControl<Label>("StatusText");
+                window.FindControl<RadioButton>("WifiMode").Checked = true;
                 if (stage == "playing-cable")
                 {
                     var outputs = window.FindControl<ComboBox>("Outputs");
-                    outputs.ItemsSource = new[] { WaveOutput.DescribeDevice(41, "CABLE Input (VB-Audio Virtual C") };
+                    outputs.DataSource = new[] { WaveOutput.DescribeDevice(41, "CABLE Input (VB-Audio Virtual C") };
                     outputs.SelectedIndex = 0;
                 }
                 NativeWindowCheck.Invoke(window.FindControl<Button>("StartButton"));
@@ -70,7 +67,7 @@ internal static class DisconnectCheck
                     if (stage != "pairing")
                     {
                         var stream = peer = client.GetStream();
-                        string code = window.FindControl<TextBox>("PairCode").Text;
+                        string code = window.FindControl<TextBox>("PairCode").Text ?? throw new Exception("Missing pairing code");
                         await stream.WriteAsync(Encoding.ASCII.GetBytes($"LMIC/1 {code} RegressionPhone\n"));
                         string reply = await Pairing.ReadLineAsync(stream, timeout.Token);
                         uint session = uint.Parse(reply.Split(' ')[1]);
@@ -83,18 +80,33 @@ internal static class DisconnectCheck
                             await stream.WriteAsync(AudioProtocol.Encode(new(sequence, sequence * 20000, session, new short[960])));
                         await Task.Delay(120);
                         if (sink.Writes == 0) throw new Exception("Receiver never entered playout.");
-                        if (stage == "playing-cable" && (!window.FindControl<TextBlock>("OutputHint").Text.Contains("CABLE Output")
-                            || window.FindControl<Button>("OutputsRefreshButton").IsEnabled))
+                        if (stage == "playing-cable" && (window.FindControl<Label>("OutputHint").Text?.Contains("CABLE Output") != true
+                            || window.FindControl<Button>("OutputsRefreshButton").Enabled))
                             throw new Exception("VB-CABLE active UI did not show the recording endpoint or lock device refresh.");
                         if (stage == "playing-cable")
                         {
-                            ((NavigationView)window.Content).SelectedItem = window.FindControl<NavigationViewItem>("SettingsNav");
+                            var navigation = window.FindControl<ListBox>("Navigation");
+                            var stats = window.FindControl<Label>("AudioStats");
+                            navigation.SelectedIndex = 3;
                             window.SetAppearance("Dark", persist: false);
-                            if (window.FindControl<TextBlock>("PageTitle").Text != "设置"
-                                || window.FindControl<Button>("RegenerateCodeButton").IsEnabled
-                                || window.FindControl<Button>("StopButton").Visibility != Visibility.Visible)
+                            if (window.FindControl<Label>("PageTitle").Text != "设置"
+                                || window.FindControl<Button>("RegenerateCodeButton").Enabled
+                                || !window.FindControl<Button>("StopButton").Visible)
                                 throw new Exception("Navigation during reception lost the stop control or unlocked pairing changes.");
-                            ((NavigationView)window.Content).SelectedItem = window.FindControl<NavigationViewItem>("ConnectNav");
+                            string? hiddenStats = stats.Text;
+                            await Task.Delay(1150);
+                            if (stats.Text != hiddenStats) throw new Exception("The hidden connection page refreshed audio stats.");
+                            navigation.SelectedIndex = 0;
+                            await Task.Delay(250);
+                            if (stats.Text == hiddenStats) throw new Exception("Audio stats did not resume after returning to the connection page.");
+
+                            window.WindowState = FormWindowState.Minimized;
+                            string? minimizedStats = stats.Text;
+                            await Task.Delay(1150);
+                            if (stats.Text != minimizedStats) throw new Exception("The minimized window refreshed audio stats.");
+                            window.WindowState = FormWindowState.Normal;
+                            await Task.Delay(250);
+                            if (stats.Text == minimizedStats) throw new Exception("Audio stats did not resume after restoring the window.");
                         }
                     }
                 }
@@ -124,7 +136,7 @@ internal static class DisconnectCheck
                 try { await completed.WaitAsync(TimeSpan.FromSeconds(5)); }
                 catch (Exception) when (completed.IsCompleted) { /* The UI handler owns the expected cancellation/network exception. */ }
                 if (closed is not null) await closed.WaitAsync(TimeSpan.FromSeconds(5));
-                string finalStatus = status.Text;
+                string finalStatus = status.Text ?? "";
                 if ((stage is "peer-close" or "phone-stop" or "desktop-stop" or "retry-after-pairing-eof" or "retry-after-pairing-timeout") && finalStatus != "已断开连接。")
                     throw new Exception("Graceful close was shown as: " + finalStatus);
                 if ((stage is "unexpected-close" or "truncated-frame") && !finalStatus.StartsWith("连接结束："))
@@ -144,19 +156,19 @@ internal static class DisconnectCheck
             if (!VirtualMicOutput.Exists())
             {
                 var window = new MainWindow();
-                window.Activate();
+                window.Show();
                 await App.WaitForLayoutAsync(window);
-                window.FindControl<RadioButton>("WifiMode").IsChecked = true;
+                window.FindControl<RadioButton>("WifiMode").Checked = true;
                 var outputs = window.FindControl<ComboBox>("Outputs");
                 // Uninstalled experimental drivers are hidden in the normal device list.
-                outputs.ItemsSource = new[] { new OutputDevice("Missing experimental driver", 0, Driver: true) };
+                outputs.DataSource = new[] { new OutputDevice("Missing experimental driver", 0, Driver: true) };
                 outputs.SelectedIndex = 0;
                 NativeWindowCheck.Invoke(window.FindControl<Button>("StartButton"));
                 await App.WaitForLayoutAsync(window);
                 Task completed = window.SessionCompletion;
                 try { await completed.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception) when (completed.IsCompleted) { }
                 await App.WaitForLayoutAsync(window);
-                if (window.SessionActive || !window.FindControl<TextBlock>("StatusText").Text.Contains("无法打开 LinkMic") || unhandled.Count != 0)
+                if (window.SessionActive || window.FindControl<Label>("StatusText").Text?.Contains("无法打开 LinkMic") != true || unhandled.Count != 0)
                     throw new Exception("Missing-driver startup did not report a recoverable UI error.");
                 window.Close();
                 results.Add(new { stage = "missing-driver-startup", passed = true });
@@ -164,10 +176,10 @@ internal static class DisconnectCheck
             await File.WriteAllTextAsync(Path.Combine(directory, "ui-disconnect-results.json"), JsonSerializer.Serialize(new
             {
                 passed = true, cases = results, unhandledDispatcherExceptions = unhandled.Count,
-                physicalBluetooth = false, actualWinUiButtons = true, actualReceiver = true, hardwareAudioSink = false
+                physicalBluetooth = false, actualWinFormsButtons = true, actualReceiver = true, hardwareAudioSink = false
             }, new JsonSerializerOptions { WriteIndented = true }));
         }
-        finally { app.UnhandledException -= CaptureError; }
+        finally { Application.ThreadException -= CaptureError; }
     }
     private sealed class CountingOutput : IAudioOutput
     {

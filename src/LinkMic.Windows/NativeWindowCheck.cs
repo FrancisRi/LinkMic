@@ -1,14 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using Microsoft.UI.Composition.SystemBackdrops;
-using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation.Peers;
-using Microsoft.UI.Xaml.Automation.Provider;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using Windows.Foundation;
-using Windows.Graphics;
 
 namespace LinkMic.Windows;
 
@@ -45,14 +36,13 @@ internal static class NativeWindowCheck
 
     internal static void Invoke(Button button)
     {
-        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(button);
-        ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+        button.PerformClick();
     }
 
     internal static Task RequestCloseAsync(MainWindow window)
     {
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        window.Closed += (_, _) => closed.TrySetResult();
+        window.FormClosed += (_, _) => closed.TrySetResult();
         const uint wmClose = 0x0010;
         if (!PostMessage(window.Handle, wmClose, IntPtr.Zero, IntPtr.Zero))
             throw new Exception("Could not request a native window close.");
@@ -63,73 +53,70 @@ internal static class NativeWindowCheck
     {
         var frames = new List<object>();
         var hwnd = window.Handle;
-        var appWindow = window.AppWindow;
-        var presenter = (OverlappedPresenter)appWindow.Presenter;
-        var originalSize = appWindow.Size;
+        var originalSize = window.ClientSize;
         long style = GetWindowLongPtr(hwnd, -16).ToInt64();
         const long nativeFrame = 0x00C00000 | 0x00040000 | 0x00010000 | 0x00020000 | 0x00080000;
         bool layered = (GetWindowLongPtr(hwnd, -20).ToInt64() & 0x00080000) != 0;
-        if ((style & nativeFrame) != nativeFrame || layered || !presenter.HasTitleBar || window.ExtendsContentIntoTitleBar)
+        if ((style & nativeFrame) != nativeFrame || layered || window.FormBorderStyle != FormBorderStyle.Sizable)
             throw new Exception("Native caption, resizing, minimize/maximize buttons or composition were lost.");
-        if (window.SystemBackdrop is not MicaBackdrop)
-            throw new Exception("The main window has no WinUI Mica backdrop.");
 
         foreach (string mode in new[] { "Light", "Dark" })
         {
             window.SetAppearance(mode, persist: false);
             await WaitForCompositionAsync(window);
             int darkResult = DwmGetWindowAttribute(hwnd, 20, out int dark, sizeof(int));
-            if (AppWindowTitleBar.IsCustomizationSupported() && !window.Theme.HighContrast
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && !window.Appearance.HighContrast
                 && (darkResult != 0 || dark != (mode == "Dark" ? 1 : 0)))
                 throw new Exception($"Native caption theme did not follow {mode}.");
-            bool captured = await CaptureAsync(hwnd, Path.Combine(directory, $"windows11-{mode.ToLowerInvariant()}-window.png"));
+            bool captured = Capture(hwnd, Path.Combine(directory, $"windows11-{mode.ToLowerInvariant()}-window.png"));
             frames.Add(new { mode, nativeDarkCaption = dark, darkCaptionHResult = darkResult, nativeFrameCaptured = captured });
         }
 
-        var navigation = (NavigationView)window.Content;
+        var navigation = window.FindControl<ListBox>("Navigation");
         var start = window.FindControl<Button>("StartButton");
-        foreach (var (name, title) in new[] { ("SettingsNav", "设置"), ("GuideNav", "使用指南"), ("LogsNav", "运行日志"), ("ConnectNav", "连接与音频") })
+        foreach (var (index, title) in new[] { (3, "设置"), (1, "使用指南"), (2, "运行日志"), (0, "连接与音频") })
         {
-            navigation.SelectedItem = window.FindControl<NavigationViewItem>(name);
+            navigation.SelectedIndex = index;
             await App.WaitForLayoutAsync(window);
-            if (window.FindControl<TextBlock>("PageTitle").Text != title || start.Visibility != Visibility.Visible)
+            if (window.FindControl<Label>("PageTitle").Text != title || !start.Visible)
                 throw new Exception("Navigation lost its heading or persistent session controls.");
         }
 
-        presenter.Maximize();
+        window.WindowState = FormWindowState.Maximized;
         await App.WaitForLayoutAsync(window);
-        if (presenter.State != OverlappedPresenterState.Maximized) throw new Exception("Native maximization failed.");
-        presenter.Restore();
-        if (presenter.State != OverlappedPresenterState.Restored) throw new Exception("Native restore failed.");
-        presenter.Minimize();
+        if (window.WindowState != FormWindowState.Maximized) throw new Exception("Native maximization failed.");
+        window.WindowState = FormWindowState.Normal;
+        if (window.WindowState != FormWindowState.Normal) throw new Exception("Native restore failed.");
+        window.WindowState = FormWindowState.Minimized;
         await App.WaitForLayoutAsync(window);
-        if (presenter.State != OverlappedPresenterState.Minimized) throw new Exception("Native minimization failed.");
-        presenter.Restore();
+        if (window.WindowState != FormWindowState.Minimized) throw new Exception("Native minimization failed.");
+        window.WindowState = FormWindowState.Normal;
         await App.WaitForLayoutAsync(window);
-        if (presenter.State != OverlappedPresenterState.Restored) throw new Exception("Native restore failed after minimizing.");
+        if (window.WindowState != FormWindowState.Normal) throw new Exception("Native restore failed after minimizing.");
 
-        if (presenter.PreferredMinimumWidth is not int minWidth || presenter.PreferredMinimumHeight is not int minHeight)
+        if (window.MinimumSize.Width <= 0 || window.MinimumSize.Height <= 0)
             throw new Exception("Native window minimum size is missing.");
-        appWindow.Resize(new SizeInt32(minWidth, minHeight));
+        window.Size = window.MinimumSize;
         await WaitForCompositionAsync(window);
-        var bounds = start.TransformToVisual(navigation).TransformBounds(new Rect(0, 0, start.ActualWidth, start.ActualHeight));
-        if (bounds.Bottom > navigation.ActualHeight || bounds.Right > navigation.ActualWidth || start.ActualHeight == 0 || start.Visibility != Visibility.Visible)
+        var client = window.RectangleToScreen(window.ClientRectangle);
+        var button = start.RectangleToScreen(start.ClientRectangle);
+        if (!client.Contains(button) || start.Height == 0 || !start.Visible)
             throw new Exception("Session controls are clipped at the minimum window size.");
-        await CaptureAsync(hwnd, Path.Combine(directory, "windows11-compact-window.png"));
-        appWindow.Resize(originalSize);
+        Capture(hwnd, Path.Combine(directory, "windows11-compact-window.png"));
+        window.ClientSize = originalSize;
         window.SetAppearance("System", persist: false);
         await File.WriteAllTextAsync(Path.Combine(directory, "native-window-results.json"), JsonSerializer.Serialize(new
         {
             passed = true, nativeCaptionButtons = true, nativeResizeFrame = true, layeredTransparency = layered,
-            micaConfigured = true, micaSupported = MicaController.IsSupported(),
+            solidBackground = true,
             maximizeRestorePassed = true, minimizeRestorePassed = true, minimumSizeControlsVisible = true, navigationPassed = true, frames,
             snapFlyoutManuallyTested = false, physicalMonitorDpiSwitchTested = false,
-            highContrastPhysicallyTested = window.Theme.HighContrast,
-            note = "WinUI sets the system backdrop through composition. PrintWindow may omit the wallpaper tint."
+            highContrastPhysicallyTested = window.Appearance.HighContrast,
+            note = "Native Win32 checks are independent of the content preview."
         }, new JsonSerializerOptions { WriteIndented = true }));
     }
 
-    private static async Task WaitForCompositionAsync(Window window)
+    private static async Task WaitForCompositionAsync(Form window)
     {
         await App.WaitForLayoutAsync(window);
         // Allow the native window theme and backdrop animations to settle before capturing.
@@ -137,7 +124,7 @@ internal static class NativeWindowCheck
         DwmFlush();
     }
 
-    private static async Task<bool> CaptureAsync(IntPtr hwnd, string path)
+    private static bool Capture(IntPtr hwnd, string path)
     {
         if (!GetWindowRect(hwnd, out var rect)) return false;
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
@@ -162,7 +149,7 @@ internal static class NativeWindowCheck
             };
             byte[] pixels = new byte[checked(width * height * 4)];
             if (GetDIBits(screen, bitmap, 0, (uint)height, pixels, ref info, 0) != height) return false;
-            await App.SavePngAsync(path, pixels, width, height);
+            App.SavePng(path, pixels, width, height);
             return true;
         }
         finally

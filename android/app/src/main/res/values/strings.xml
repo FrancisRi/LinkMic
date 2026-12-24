@@ -54,6 +54,10 @@
   <string name="notification_channel">Microphone connection</string>
   <string name="notification_title">LinkMic microphone</string>
   <string name="notification_stop">Stop</string>
+  <string name="notification_permission_title">Stop from the notification</string>
+  <string name="notification_permission_message">Allow notifications to stop the microphone from the notification shade. You can also stop it in LinkMic.</string>
+  <string name="notification_permission_continue">Continue</string>
+  <string name="notification_permission_skip">Skip</string>
   <string name="error_start">Unable to start. Check permissions and try while the app is open.</string>
   <string name="error_foreground">Cannot start recording. Allow microphone access and connect while the app is open.</string>
   <string name="error_pairing_data">Device verification failed. Check the connection and try again.</string>

@@ -1,13 +1,14 @@
 . "$PSScriptRoot\env.ps1"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $artifacts=Join-Path $ProjectRoot 'artifacts'
-$windows=Join-Path $artifacts 'windows-winui'
-if(!(Test-Path -LiteralPath "$windows\LinkMic.exe") -or !(Test-Path -LiteralPath "$windows\Microsoft.UI.Xaml.dll")){throw 'Build Windows before packaging'}
+$windows=Join-Path $artifacts 'windows-winforms'
+if(!(Test-Path -LiteralPath "$windows\LinkMic.exe") -or !(Test-Path -LiteralPath "$windows\System.Windows.Forms.dll") -or !(Test-Path -LiteralPath "$windows\coreclr.dll")){throw 'Build the self-contained Windows Forms version before packaging'}
 $licenses=Join-Path $windows 'licenses'
 New-Item -ItemType Directory -Force -Path $licenses | Out-Null
 $runtime=Join-Path $env:NUGET_PACKAGES 'microsoft.netcore.app.runtime.win-x64\10.0.13'
 Copy-Item -LiteralPath "$runtime\LICENSE.TXT" -Destination "$licenses\dotnet-runtime-LICENSE.txt"
 Copy-Item -LiteralPath "$runtime\THIRD-PARTY-NOTICES.TXT" -Destination "$licenses\dotnet-runtime-NOTICES.txt"
+Copy-Item -LiteralPath "$env:NUGET_PACKAGES\microsoft.windowsdesktop.app.runtime.win-x64\10.0.13\LICENSE" -Destination "$licenses\dotnet-desktop-LICENSE.txt"
 Copy-Item -LiteralPath "$ProjectRoot\docs\licenses\Apache-2.0.txt" -Destination $licenses
 Copy-Item -LiteralPath "$ProjectRoot\third-party\rnnoise\LICENSE.txt" -Destination "$licenses\RNNoise-LICENSE.txt"
 Copy-Item -LiteralPath "$ProjectRoot\third-party\rnnoise\provenance.json" -Destination "$licenses\RNNoise-provenance.json"
@@ -31,7 +32,7 @@ if(Test-Path -LiteralPath $vendorZip){
         [IO.Compression.ZipFileExtensions]::ExtractToFile($notice,"$cable\VB-CABLE-original-readme.txt",$true)
     }finally{$archive.Dispose()}
 }
-$zip=Join-Path $artifacts 'LinkMic-Windows-0.3.7-win-x64.zip'
+$zip=Join-Path $artifacts 'LinkMic-Windows-0.3.9-win-x64.zip'
 $files=@(Get-ChildItem -LiteralPath $windows | Select-Object -ExpandProperty FullName)
 Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
 $checksumFiles=@($zip)
